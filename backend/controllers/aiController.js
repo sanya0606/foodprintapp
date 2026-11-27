@@ -1,5 +1,5 @@
 const FoodListing = require("../models/FoodListing");
-const { summarize, predictByCategory, buildRecommendations, ruleBasedReply } = require("../services/insights");
+const { summarize, predictByCategory, buildRecommendations, ruleBasedReply, APP_KNOWLEDGE } = require("../services/insights");
 
 // Collect the data the assistant is allowed to see, based on the user's role
 async function buildContext(user, filters = {}) {
@@ -50,9 +50,9 @@ async function askGemini(system, history, message) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents }),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.5 } }),
     });
-    if (!res.ok) throw new Error(`Gemini returned ${res.status}`);
+    if (!res.ok) throw new Error(`Gemini returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = await res.json();
     return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || null;
   } catch (err) {
@@ -62,8 +62,11 @@ async function askGemini(system, history, message) {
 }
 
 const systemPrompt = (ctx) =>
-  "You are FoodPrint's assistant, helping reduce food waste. Answer briefly (under 120 words) using ONLY the data below. " +
-  "If the data doesn't answer the question, say so. The user's role is " + ctx.role + ".\nDATA:\n" + JSON.stringify(ctx);
+  "You are FoodPrint's friendly assistant. Answer in under 120 words. " +
+  "You can explain FoodPrint, how to use it, and general food-waste or food-safety topics. " +
+  "For any numbers about the user's listings, use ONLY the DATA below and never invent figures; if the data does not answer, say so. " +
+  "If a question is unrelated to food, food waste or this app, politely say you can only help with those.\n" +
+  "ABOUT THE APP: " + APP_KNOWLEDGE + "\nThe user's role is " + ctx.role + ".\nDATA:\n" + JSON.stringify(ctx);
 
 // @route GET /api/ai/insights   (rule-based predictions, no LLM needed)
 const getInsights = async (req, res) => {
